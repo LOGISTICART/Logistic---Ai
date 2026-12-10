@@ -1,33 +1,24 @@
-# LOGISTIQ AI v2
+# LOGISTIQ AI V3
 
-Mobile-friendly Streamlit prototype for logistics and supply-chain operations.
-
-## Included
-- Simulation mode with fictional Moroccan company data.
-- Real business data mode with CSV uploads.
-- Operations dashboard, order status, inventory monitoring and priority alerts.
-- Natural-language AI chat using the OpenAI API (optional; requires your own API key).
-- Downloadable management report (Markdown) and orders CSV.
+Mobile-friendly Streamlit training simulator for logistics and supply-chain management, using fictional Moroccan company data.
 
 ## Run
-Install Python 3.10+ and run:
 ```bash
 pip install -r requirements.txt
 streamlit run app.py
 ```
 
-## Use on Android
-The app runs in a browser. To use it on Android from anywhere, deploy it to a Streamlit-compatible host and open the app URL in Chrome. Deployment requires you to approve/sign in to a hosting account. Do not send your API key to anyone; enter it into the app's password field after deployment.
+## Deploy
+Upload `app.py`, `requirements.txt`, and `README.md` to the root of your GitHub repository. In Streamlit Community Cloud, use `app.py` as the main file.
 
-## CSV formats
-Orders columns:
-`order_id, customer, origin, destination, units, status, due_date, transport_cost_mad`
+## Modules
+- Executive dashboard and alerts
+- Customer orders
+- Inventory and warehouses
+- Procurement and supplier scorecard
+- Transport and fleet
+- Logistics manager training scenarios
+- Optional AI analyst
+- Downloadable management reports and CSV exports
 
-Inventory columns:
-`sku, item, warehouse, stock_on_hand, reorder_level, unit_cost_mad`
-
-Suppliers optional columns:
-`supplier_id, supplier, category, on_time_pct, lead_time_days`
-
-## Important limitations
-This is a prototype, not production software. It does not connect to GPS, carriers, ERP/WMS/TMS systems, email or procurement platforms. It does not place purchase orders, dispatch vehicles, make payments or modify external systems. Add integrations only with explicit authorization, secure secret storage, audit logs, testing and human approval gates.
+Built-in data is fictional. The app does not connect to live ERP/WMS/TMS, GPS, carriers, suppliers or payment systems. No autonomous actions are performed.
