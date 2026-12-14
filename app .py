@@ -34,8 +34,9 @@ h1,h2,h3{font-family:'Barlow Semi Condensed',sans-serif!important;color:#0F2A33!
 [data-testid="stMetric"]{background:#fff;border-left:5px solid #17776B;border-radius:8px;padding:12px 16px}
 [data-testid="stMetricValue"]{font-family:'Barlow Semi Condensed';color:#0F2A33}
 .stTabs [aria-selected="true"] p{color:#17776B;font-weight:600}
-.stButton button{background:#0F2A33;border:0;border-radius:8px}
-.stButton button p{color:#fff!important}
+[data-testid="stSidebar"]{background:#DDE7E9}
+.stButton button,.stFormSubmitButton button{background:#0F2A33;border:0;border-radius:8px}
+.stButton button p,.stFormSubmitButton button p{color:#fff!important}
 </style>""", unsafe_allow_html=True)
 
 
@@ -115,7 +116,46 @@ st.markdown('<div class="hero"><b>LOGISTIQ AI</b><span>Stock, orders, suppliers 
 if not URL:
     st.warning("Local mode: data can be lost when the app restarts. Connect Supabase to keep it.")
 
-tabs = st.tabs(["Dashboard"] + [v[0] for v in TABLES.values()] + ["AI agent", "Training"])
+mode = st.sidebar.radio("Choose your mode", ["Company operations", "Training simulator"])
+st.sidebar.success("Database connected: changes are kept") if URL else st.sidebar.warning("Local mode")
+if st.sidebar.checkbox("I want to erase all data") and st.sidebar.button("Reset everything to zero"):
+    for t in TABLES:
+        save(t, data[t].iloc[0:0])
+    st.rerun()
+if "msg" in st.session_state:
+    st.success(st.session_state.pop("msg"))
+if mode == "Training simulator":
+    st.subheader("Training simulator")
+    kind = st.selectbox("Exercise", ["Reorder point", "Economic order quantity", "On-time delivery rate"])
+    seed = st.session_state.setdefault("seed", 1)
+    rnd = random.Random(f"{seed}{kind}")
+    if kind == "Reorder point":
+        d, lead, safety = rnd.randint(20, 80), rnd.randint(2, 10), rnd.randint(30, 150)
+        question = f"Daily demand {d} units, lead time {lead} days, safety stock {safety}. Reorder point?"
+        good, how = d * lead + safety, "Daily demand × lead time + safety stock"
+    elif kind == "Economic order quantity":
+        d, cost, hold = rnd.randint(10, 90) * 100, rnd.randint(5, 40) * 10, rnd.randint(2, 20)
+        question = f"Annual demand {d} units, cost per order {cost} MAD, holding cost {hold} MAD per unit per year. EOQ?"
+        good, how = round(math.sqrt(2 * d * cost / hold)), "√(2 × demand × order cost ÷ holding cost)"
+    else:
+        total = rnd.randint(4, 40) * 5
+        ok = rnd.randint(total // 2, total)
+        question = f"{ok} of {total} deliveries arrived on time. On-time rate in %?"
+        good, how = round(100 * ok / total), "On-time deliveries ÷ total deliveries × 100"
+    st.write(question)
+    guess = st.number_input("Your answer (rounded)", min_value=0, step=1, key=f"g{seed}{kind}")
+    if st.button("Check my answer"):
+        if abs(guess - good) <= 1:
+            st.success(f"Correct: {good}. {how}.")
+        else:
+            st.error(f"Not quite. The answer is {good}. {how}.")
+    if st.button("New exercise"):
+        st.session_state["seed"] = seed + 1
+        st.rerun()
+    st.stop()
+
+tabs = st.tabs(["Dashboard"] + [v[0] for v in TABLES.values()] + ["Stock analysis", "Supplier performance", "Warehouse capacity",
+                                                   "KPI summary", "Guide", "AI agent"])
 
 with tabs[0]:
     low = p[p.on_hand <= p.reorder_point]
@@ -168,7 +208,7 @@ with tabs[0]:
             df.to_excel(xl, sheet_name=t, index=False)
     st.download_button("Download all data (Excel)", out.getvalue(), f"logistiq_{dt.date.today()}.xlsx")
 
-for tab, (t, (title, cols, nums)) in zip(tabs[1:-2], TABLES.items()):
+for tab, (t, (title, cols, nums)) in zip(tabs[1:-1], TABLES.items()):
     with tab:
         st.subheader(title)
         st.caption("Add a row at the bottom, edit any cell, or tick rows to delete them. Then save.")
@@ -193,7 +233,78 @@ for tab, (t, (title, cols, nums)) in zip(tabs[1:-2], TABLES.items()):
                     except requests.RequestException:
                         st.error("Not saved: the database did not respond. Try again.")
 
-with tabs[-2]:
+with tabs[list(TABLES).index("orders") + 1]:
+    cust, wh = data["customers"], data["warehouses"]
+    with st.form("new_order", clear_on_submit=True):
+        st.subheader("Create order")
+        a, b, c = st.columns(3)
+        customer = a.selectbox("Customer", cust.customer_id)
+        sku = b.selectbox("Product", p.sku)
+        house = c.selectbox("Warehouse", wh.warehouse_id)
+        units = a.number_input("Quantity (units)", min_value=1, value=10)
+        due = b.date_input("Required delivery date", dt.date.today() + dt.timedelta(days=3))
+        state = c.selectbox("Order status", STATUS)
+        cost = st.number_input("Estimated transport cost (MAD)", min_value=0.0)
+        if st.form_submit_button("Create order"):
+            if not (customer and sku and house):
+                st.error("Add a customer, a product and a warehouse first.")
+            else:
+                nums = pd.to_numeric(o.order_id.str.extract(r"(\d+)$")[0], errors="coerce").dropna()
+                oid = f"ORD-{int(nums.max()) + 1 if len(nums) else 4001}"
+                row = dict(order_id=oid, customer_id=customer, sku=sku, warehouse_id=house, units=units,
+                           order_date=str(dt.date.today()), due_date=str(due), status=state, transport_cost_mad=cost)
+                save("orders", pd.concat([o, pd.DataFrame([row])], ignore_index=True))
+                st.session_state["msg"] = f"{oid} created"
+                st.rerun()
+    with st.form("update_status"):
+        st.subheader("Update order status")
+        oid = st.selectbox("Order ID", o.order_id)
+        state = st.selectbox("New status", STATUS)
+        if st.form_submit_button("Update status") and oid:
+            st.session_state["msg"] = set_status(oid, state)
+            st.rerun()
+
+n = len(TABLES)
+sup, wh, po = data["suppliers"], data["warehouses"], data["purchase_orders"]
+
+
+def show(df):
+    st.dataframe(df, hide_index=True, width="stretch")
+
+
+with tabs[n + 1]:
+    st.subheader("Stock analysis (ABC by stock value)")
+    a = p.assign(value_mad=(p.on_hand * p.unit_cost_mad).fillna(0)).sort_values("value_mad", ascending=False)
+    share = a.value_mad.cumsum() / (a.value_mad.sum() or 1)
+    a["abc"] = ["A" if x <= 0.8 else "B" if x <= 0.95 else "C" for x in share]
+    a["state"] = ["Reorder" if x else "OK" for x in a.on_hand <= a.reorder_point]
+    show(a[["sku", "product_name", "on_hand", "reorder_point", "value_mad", "abc", "state"]])
+with tabs[n + 2]:
+    st.subheader("Supplier performance")
+    open_po = po[po.status != "Received"].supplier_id.value_counts()
+    show(sup.assign(products=sup.supplier_id.map(p.supplier_id.value_counts()).fillna(0),
+                    open_orders=sup.supplier_id.map(open_po).fillna(0),
+                    rating=["Excellent" if x >= 90 else "Good" if x >= 80 else "Watch" for x in sup.on_time_pct]))
+with tabs[n + 3]:
+    st.subheader("Warehouse capacity")
+    stock = wh.warehouse_id.map(p.groupby("warehouse_id").on_hand.sum()).fillna(0)
+    show(wh.assign(stock=stock, filled_pct=(100 * stock / wh.capacity_units.where(wh.capacity_units > 0)).round(1),
+                   orders=wh.warehouse_id.map(o.warehouse_id.value_counts()).fillna(0),
+                   transport_mad=wh.warehouse_id.map(o.groupby("warehouse_id").transport_cost_mad.sum()).fillna(0)))
+with tabs[n + 4]:
+    st.subheader("KPI summary")
+    show(pd.DataFrame({"KPI": ["Customers", "Orders", "Low-stock products", "Late orders", "Stock units",
+                               "Transport spend (MAD)", "Available vehicles"],
+                       "Value": [len(data["customers"]), len(o), len(low), len(late), p.on_hand.sum(),
+                                 o.transport_cost_mad.sum(), (data["vehicles"].status == "Available").sum()]}))
+with tabs[n + 5]:
+    st.subheader("Guide")
+    st.markdown("""- Fill in Suppliers and Warehouses first, then Customers and Products, then Vehicles and Orders.
+- ABC: A products make up about 80% of stock value, B the next 15%, C the rest.
+- Supplier rating: Excellent from 90% on time, Good from 80%, otherwise Watch.
+- Reorder when stock is at or below the reorder point.""")
+
+with tabs[-1]:
     st.subheader("AI agent")
     if not secret("ANTHROPIC_API_KEY"):
         st.info("Add ANTHROPIC_API_KEY in the app secrets to turn the agent on.")
@@ -230,32 +341,3 @@ with tabs[-2]:
                 chat += [{"role": "user", "content": q}, {"role": "assistant", "content": answer}]
             except Exception:
                 st.error("The agent could not answer. Check the API key and credit, then try again.")
-
-with tabs[-1]:
-    st.subheader("Training simulator")
-    kind = st.selectbox("Exercise", ["Reorder point", "Economic order quantity", "On-time delivery rate"])
-    seed = st.session_state.setdefault("seed", 1)
-    rnd = random.Random(f"{seed}{kind}")
-    if kind == "Reorder point":
-        d, lead, safety = rnd.randint(20, 80), rnd.randint(2, 10), rnd.randint(30, 150)
-        question = f"Daily demand {d} units, lead time {lead} days, safety stock {safety}. Reorder point?"
-        good, how = d * lead + safety, "Daily demand × lead time + safety stock"
-    elif kind == "Economic order quantity":
-        d, cost, hold = rnd.randint(10, 90) * 100, rnd.randint(5, 40) * 10, rnd.randint(2, 20)
-        question = f"Annual demand {d} units, cost per order {cost} MAD, holding cost {hold} MAD per unit per year. EOQ?"
-        good, how = round(math.sqrt(2 * d * cost / hold)), "√(2 × demand × order cost ÷ holding cost)"
-    else:
-        total = rnd.randint(4, 40) * 5
-        ok = rnd.randint(total // 2, total)
-        question = f"{ok} of {total} deliveries arrived on time. On-time rate in %?"
-        good, how = round(100 * ok / total), "On-time deliveries ÷ total deliveries × 100"
-    st.write(question)
-    guess = st.number_input("Your answer (rounded)", min_value=0, step=1, key=f"g{seed}{kind}")
-    if st.button("Check my answer"):
-        if abs(guess - good) <= 1:
-            st.success(f"Correct: {good}. {how}.")
-        else:
-            st.error(f"Not quite. The answer is {good}. {how}.")
-    if st.button("New exercise"):
-        st.session_state["seed"] = seed + 1
-        st.rerun()
