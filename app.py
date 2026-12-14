@@ -314,7 +314,27 @@ with tabs[n + 5]:
 with tabs[-1]:
     st.subheader("AI agent")
     if not secret("ANTHROPIC_API_KEY"):
-        st.info("Add ANTHROPIC_API_KEY in the app secrets to turn the agent on.")
+        st.caption("Free assistant (keywords). Try: stock, late, customers, suppliers, or a code like ORD-4001.")
+        q = st.chat_input("Ask about your data")
+        if q:
+            st.chat_message("user").write(q)
+            text = q.lower()
+            keys = {"stock": low, "reorder": low, "late": late, "retard": late, "customer": data["customers"],
+                    "client": data["customers"], "supplier": data["suppliers"], "fourniss": data["suppliers"],
+                    "product": p, "produit": p, "vehicle": data["vehicles"], "deliver": data["deliveries"],
+                    "purchase": data["purchase_orders"], "warehouse": data["warehouses"], "order": o, "commande": o}
+            answer = next((df for k, df in keys.items() if k in text), None)
+            if answer is None:
+                words = set(q.upper().split())
+                found = [df[df.iloc[:, 0].str.upper().isin(words)] for df in data.values()]
+                answer = next((df for df in found if len(df)), None)
+            with st.chat_message("assistant"):
+                if answer is None:
+                    st.write("I did not understand. Try: stock, late, orders, customers, or a code.")
+                elif len(answer):
+                    st.dataframe(answer, hide_index=True)
+                else:
+                    st.write("Nothing to show.")
     else:
         chat = st.session_state.setdefault("chat", [])
         for m in chat:
