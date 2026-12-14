@@ -117,7 +117,10 @@ if not URL:
     st.warning("Local mode: data can be lost when the app restarts. Connect Supabase to keep it.")
 
 mode = st.sidebar.radio("Choose your mode", ["Company operations", "Training simulator"])
-st.sidebar.success("Database connected: changes are kept") if URL else st.sidebar.warning("Local mode")
+if URL:
+    st.sidebar.success("Database connected: changes are kept")
+else:
+    st.sidebar.warning("Local mode")
 if st.sidebar.checkbox("I want to erase all data") and st.sidebar.button("Reset everything to zero"):
     for t in TABLES:
         save(t, data[t].iloc[0:0])
@@ -268,6 +271,10 @@ n = len(TABLES)
 sup, wh, po = data["suppliers"], data["warehouses"], data["purchase_orders"]
 
 
+def look(ids, values):
+    return pd.to_numeric(ids.map(values).astype(object), errors="coerce").fillna(0)
+
+
 def show(df):
     st.dataframe(df, hide_index=True, width="stretch")
 
@@ -282,15 +289,15 @@ with tabs[n + 1]:
 with tabs[n + 2]:
     st.subheader("Supplier performance")
     open_po = po[po.status != "Received"].supplier_id.value_counts()
-    show(sup.assign(products=sup.supplier_id.map(p.supplier_id.value_counts()).fillna(0),
-                    open_orders=sup.supplier_id.map(open_po).fillna(0),
+    show(sup.assign(products=look(sup.supplier_id, p.supplier_id.value_counts()),
+                    open_orders=look(sup.supplier_id, open_po),
                     rating=["Excellent" if x >= 90 else "Good" if x >= 80 else "Watch" for x in sup.on_time_pct]))
 with tabs[n + 3]:
     st.subheader("Warehouse capacity")
-    stock = wh.warehouse_id.map(p.groupby("warehouse_id").on_hand.sum()).fillna(0)
+    stock = look(wh.warehouse_id, p.groupby("warehouse_id").on_hand.sum())
     show(wh.assign(stock=stock, filled_pct=(100 * stock / wh.capacity_units.where(wh.capacity_units > 0)).round(1),
-                   orders=wh.warehouse_id.map(o.warehouse_id.value_counts()).fillna(0),
-                   transport_mad=wh.warehouse_id.map(o.groupby("warehouse_id").transport_cost_mad.sum()).fillna(0)))
+                   orders=look(wh.warehouse_id, o.warehouse_id.value_counts()),
+                   transport_mad=look(wh.warehouse_id, o.groupby("warehouse_id").transport_cost_mad.sum())))
 with tabs[n + 4]:
     st.subheader("KPI summary")
     show(pd.DataFrame({"KPI": ["Customers", "Orders", "Low-stock products", "Late orders", "Stock units",
